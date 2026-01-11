@@ -1,0 +1,24 @@
+# EKS Cluster Configuration
+# This file is the single source of truth for cluster→region mapping
+# Used by both backup and restore pipelines
+
+clusters:
+  yc-commerce-nonprod-dev-7bbb:
+    region: us-east-1
+    account: YC-Commerce-NonProd
+    environment: dev
+
+  yc-commerce-prod-cb0a:
+    region: us-east-1
+    account: YC-Commerce-NA-Prod
+    environment: prod
+
+  yce-curie-prod-23bd:
+    region: us-east-1
+    account: YCE-Curie-Prod
+    environment: prod
+
+  yce-hopper-production-83d3:
+    region: eu-central-1
+    account: YCE-Hopper-Prod
+    environment: prod

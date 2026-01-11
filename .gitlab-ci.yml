@@ -1,0 +1,81 @@
+# EKS Backup Pipeline
+
+stages:
+  - validate
+  - backup
+  - notify
+
+variables:
+  # User inputs (passed from Port.io or manually)
+  CLUSTER_NAME: ""
+  BACKUP_NAME: ""
+  # Tool version
+  VELERO_VERSION: "v1.13.0"
+
+validate_inputs:
+  stage: validate
+  image: alpine:latest
+  script:
+    - |
+      echo "Validating..."
+      if [ -z "$CLUSTER_NAME" ]; then echo "ERROR: CLUSTER_NAME required"; exit 1; fi
+      if [ -z "$BACKUP_NAME" ]; then echo "ERROR: BACKUP_NAME required"; exit 1; fi
+      echo "OK: $CLUSTER_NAME / $BACKUP_NAME"
+
+create_backup:
+  stage: backup
+  image: amazon/aws-cli:latest
+  needs:
+    - validate_inputs
+  before_script:
+    - |
+      echo "Installing..."
+      # Install yq for YAML parsing
+      curl -sLO https://github.com/mikefarah/yq/releases/download/v4.40.5/yq_linux_amd64
+      chmod +x yq_linux_amd64 && mv yq_linux_amd64 /usr/local/bin/yq
+      # Install kubectl
+      curl -sLO "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+      chmod +x kubectl && mv kubectl /usr/local/bin/
+      # Install velero
+      curl -sLO "https://github.com/vmware-tanzu/velero/releases/download/${VELERO_VERSION}/velero-${VELERO_VERSION}-linux-amd64.tar.gz"
+      tar -xzf velero-${VELERO_VERSION}-linux-amd64.tar.gz
+      mv velero-${VELERO_VERSION}-linux-amd64/velero /usr/local/bin/
+  script:
+    - |
+      # Read config from clusters.yml
+      AWS_REGION=$(yq ".clusters.\"$CLUSTER_NAME\".region" clusters.yml)
+      if [ "$AWS_REGION" = "null" ]; then
+        echo "ERROR: Unknown cluster $CLUSTER_NAME"
+        exit 1
+      fi
+      echo "Cluster: $CLUSTER_NAME → $AWS_REGION"
+
+      echo "Authenticating..."
+      aws eks update-kubeconfig --name $CLUSTER_NAME --region $AWS_REGION
+
+      echo "Connecting..."
+      kubectl cluster-info
+
+      echo "Backing up..."
+      velero backup create $BACKUP_NAME --wait
+
+      echo "Done"
+      velero backup describe $BACKUP_NAME
+
+notify_success:
+  stage: notify
+  image: alpine:latest
+  needs:
+    - job: create_backup
+  script:
+    - echo "SUCCESS: $BACKUP_NAME"
+
+notify_failure:
+  stage: notify
+  image: alpine:latest
+  needs:
+    - job: create_backup
+      optional: true
+  script:
+    - echo "FAILED: $BACKUP_NAME on $CLUSTER_NAME"
+  when: on_failure
